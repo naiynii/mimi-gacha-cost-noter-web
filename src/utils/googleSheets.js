@@ -65,9 +65,15 @@ export async function init() {
         masterSheet = doc.sheetsByTitle['Master Data'];
         if (!masterSheet) {
             masterSheet = await doc.addSheet({ 
-                headerValues: ['ID', 'Timestamp', 'Topup_Date', 'User_ID', 'Username', 'Game_Name', 'Total_Amount', 'Items_Detail', 'Remark'], 
+                headerValues: ['ID', 'Timestamp', 'Topup_Date', 'User_ID', 'Username', 'Game_Name', 'Total_Amount', 'Items_Detail', 'Remark', 'Shop_Name'], 
                 title: 'Master Data' 
             });
+        }
+
+        // addRow silently drops keys that are not in the header row, so fail loudly instead of losing the shop
+        await masterSheet.loadHeaderRow();
+        if (!masterSheet.headerValues.includes('Shop_Name')) {
+            throw new Error('Master Data sheet is missing the Shop_Name column. Run the shop migration first.');
         }
         
         isReady = true;
@@ -92,6 +98,27 @@ export async function getUserGames(userId) {
     }
     
     return Array.from(games);
+}
+
+export async function getShops() {
+    await init();
+
+    const shopsSheet = doc.sheetsByTitle['Shops'];
+    if (!shopsSheet) {
+        throw new Error('Shops sheet not found. Run the shop migration first.');
+    }
+
+    const rows = await shopsSheet.getRows();
+    const shops = [];
+
+    for (const row of rows) {
+        const name = (row.get('Shop_Name') || '').trim();
+        if (name && !shops.includes(name)) {
+            shops.push(name);
+        }
+    }
+
+    return shops;
 }
 
 export async function addRecord(record) {
@@ -121,7 +148,8 @@ export async function getSummary(userId, gameFilter = null) {
                 game: rowGame,
                 amount: parseFloat(row.get('Total_Amount') || 0),
                 detail: row.get('Items_Detail') || '',
-                remark: row.get('Remark') || ''
+                remark: row.get('Remark') || '',
+                shop: row.get('Shop_Name') || ''
             });
         }
     }
@@ -151,6 +179,7 @@ export async function getLatestRecord(userId) {
         amount: parseFloat(latestRow.get('Total_Amount') || 0),
         detail: latestRow.get('Items_Detail') || '',
         remark: latestRow.get('Remark') || '',
+        shop: latestRow.get('Shop_Name') || '',
     };
 }
 
@@ -171,6 +200,7 @@ export async function getRecentRecords(userId, limit = 10) {
                 amount: parseFloat(row.get('Total_Amount') || 0),
                 detail: row.get('Items_Detail') || '',
                 remark: row.get('Remark') || '',
+                shop: row.get('Shop_Name') || '',
             });
         }
     }

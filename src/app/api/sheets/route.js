@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]/route";
-import { getSummary, getUserGames, addRecord, deleteRecord } from "../../../utils/googleSheets";
+import { getSummary, getUserGames, getShops, addRecord, deleteRecord } from "../../../utils/googleSheets";
 import { v4 as uuidv4 } from "uuid";
 
 // GET handler: Fetch all records and games for the authenticated user
@@ -19,11 +19,13 @@ export async function GET(request) {
   try {
     const summary = await getSummary(userId, gameFilter);
     const games = await getUserGames(userId);
+    const shops = await getShops();
     
     return NextResponse.json({
       total: summary.total,
       items: summary.items,
-      games: games
+      games: games,
+      shops: shops
     });
   } catch (error) {
     console.error("Error in GET /api/sheets:", error);
@@ -44,7 +46,7 @@ export async function POST(request) {
 
   try {
     const body = await request.json();
-    const { amount, date, game, detail, remark } = body;
+    const { amount, date, game, shop, detail, remark } = body;
 
     // Validation
     const parsedAmount = parseFloat(amount);
@@ -69,6 +71,15 @@ export async function POST(request) {
       return NextResponse.json({ error: "กรุณาระบุชื่อเกมมิว~" }, { status: 400 });
     }
 
+    if (typeof shop !== "string" || shop.trim() === "") {
+      return NextResponse.json({ error: "กรุณาเลือกร้านเติมด้วยนะมิว~" }, { status: 400 });
+    }
+
+    const allowedShops = await getShops();
+    if (!allowedShops.includes(shop.trim())) {
+      return NextResponse.json({ error: "มิว! เมมไม่รู้จักร้านเติมนี้ ผู้บุกเบิกช่วยเลือกร้านจากรายการให้เมมหน่อยนะมิว~" }, { status: 400 });
+    }
+
     if (!detail || detail.trim() === "") {
       return NextResponse.json({ error: "กรุณาระบุรายละเอียดของที่ได้มามิว~" }, { status: 400 });
     }
@@ -82,7 +93,8 @@ export async function POST(request) {
       Game_Name: game.trim(),
       Total_Amount: parsedAmount,
       Items_Detail: detail.trim(),
-      Remark: remark ? remark.trim() : ""
+      Remark: remark ? remark.trim() : "",
+      Shop_Name: shop.trim()
     };
 
     await addRecord(newRecord);

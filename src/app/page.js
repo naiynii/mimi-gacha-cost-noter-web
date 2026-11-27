@@ -6,8 +6,12 @@ import { useEffect, useState, useRef } from 'react';
 import { 
   LogOut, Plus, Trash2, Search, Filter, Calendar, Info, 
   RotateCw, ZoomIn, ZoomOut, Upload, Sparkles, TrendingUp, 
-  PieChart as PieIcon, HelpCircle, Shield, Moon, Sun, DollarSign
+  PieChart as PieIcon, HelpCircle, Shield, Moon, Sun, DollarSign, ChevronDown
 } from 'lucide-react';
+import { DayPicker } from 'react-day-picker';
+import { th } from 'react-day-picker/locale';
+import 'react-day-picker/style.css';
+import { getBangkokToday, getBangkokTodayString, formatDMY, parseDMY } from '../utils/dateHelpers';
 import { 
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, 
   AreaChart, Area, XAxis, YAxis, CartesianGrid 
@@ -114,7 +118,7 @@ export default function DashboardPage() {
 
   // UI state
   const [theme, setTheme] = useState('cosmic');
-  const [data, setData] = useState({ total: 0, items: [], games: [] });
+  const [data, setData] = useState({ total: 0, items: [], games: [], shops: [] });
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -130,12 +134,18 @@ export default function DashboardPage() {
   // Form State
   const [formData, setFormData] = useState({
     amount: '',
-    date: '',
+    date: getBangkokTodayString(),
     game: '',
+    shop: '',
     detail: '',
     remark: ''
   });
   
+  // Date picker popover
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const datePickerRef = useRef(null);
+  const dateTriggerRef = useRef(null);
+
   // Game input helper
   const [showAutocomplete, setShowAutocomplete] = useState(false);
   const [searchGameQuery, setSearchGameQuery] = useState('');
@@ -174,6 +184,7 @@ export default function DashboardPage() {
   const [toast, setToast] = useState({ show: false, message: '', type: 'error' });
   const [invalidFields, setInvalidFields] = useState({
     game: false,
+    shop: false,
     amount: false,
     detail: false,
     date: false
@@ -251,6 +262,28 @@ export default function DashboardPage() {
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
+
+  // Click outside or press Escape to close the date picker
+  useEffect(() => {
+    if (!showDatePicker) return;
+    function handleClickOutside(event) {
+      if (datePickerRef.current && !datePickerRef.current.contains(event.target)) {
+        setShowDatePicker(false);
+      }
+    }
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setShowDatePicker(false);
+        dateTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showDatePicker]);
 
   // Theme Toggler
   const toggleTheme = () => {
@@ -334,7 +367,7 @@ export default function DashboardPage() {
         setFormData(prev => ({
           ...prev,
           amount: json.amount || '',
-          date: json.date || ''
+          date: json.date || prev.date
         }));
         
         if (json.amount) {
@@ -391,13 +424,21 @@ export default function DashboardPage() {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
-    setInvalidFields({ game: false, amount: false, detail: false, date: false });
+    setInvalidFields({ game: false, shop: false, amount: false, detail: false, date: false });
 
     // 1. Validate Game Name
     if (!formData.game.trim()) {
       setInvalidFields(prev => ({ ...prev, game: true }));
       showToast('มิว! อย่าลืมกรอกชื่อเกมด้วยน้าผู้บุกเบิก~', 'error');
       updateMemDialogue('มิว! อย่าลืมกรอกชื่อเกมด้วยน้าผู้บุกเบิก', 'thinking');
+      return;
+    }
+
+    // 1.5 Validate Shop
+    if (!formData.shop) {
+      setInvalidFields(prev => ({ ...prev, shop: true }));
+      showToast('มิว! เลือกร้านเติมให้เมมหน่อยน้าผู้บุกเบิก~', 'error');
+      updateMemDialogue('มิว! อย่าลืมเลือกร้านเติมด้วยน้าผู้บุกเบิก~', 'thinking');
       return;
     }
 
@@ -445,7 +486,7 @@ export default function DashboardPage() {
         updateMemDialogue(`สำเร็จมิว! เมมบันทึกความทรงจำการเติมเกม ${formData.game} ยอด ${formData.amount} บาทให้แล้วน้ามิว~ ✨`, 'success');
         
         // Reset states
-        setFormData({ amount: '', date: '', game: '', detail: '', remark: '' });
+        setFormData({ amount: '', date: getBangkokTodayString(), game: '', shop: '', detail: '', remark: '' });
         setSelectedFile(null);
         setPreviewUrl(null);
         setSearchGameQuery('');
@@ -543,7 +584,8 @@ export default function DashboardPage() {
       items = items.filter(item => 
         (item.game && item.game.toLowerCase().includes(q)) || 
         (item.detail && item.detail.toLowerCase().includes(q)) ||
-        (item.remark && item.remark.toLowerCase().includes(q))
+        (item.remark && item.remark.toLowerCase().includes(q)) ||
+        (item.shop && item.shop.toLowerCase().includes(q))
       );
     }
 
@@ -977,6 +1019,29 @@ export default function DashboardPage() {
                 )}
               </div>
 
+              {/* Top-up Shop (required, no default) */}
+              <div>
+                <label className="text-[11px] font-sans text-text-muted block mb-1">ร้านเติม *</label>
+                <div className="relative">
+                  <select
+                    name="shop"
+                    value={formData.shop}
+                    onChange={handleInputChange}
+                    className={`mimi-select w-full bg-input-bg border rounded-xl pl-3.5 pr-9 py-2.5 text-sm outline-none focus:border-cosmic-pink/50 transition-all font-sans appearance-none cursor-pointer
+                      ${formData.shop ? 'text-text-main' : 'text-text-muted'}
+                      ${invalidFields.shop 
+                        ? 'border-red-500/60 focus:border-red-500/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]' 
+                        : 'border-input-border'}`}
+                  >
+                    <option value="" className="bg-option-bg text-option-text">เลือกร้านที่เติมให้เมมหน่อยมิว~</option>
+                    {(data.shops || []).map((shop) => (
+                      <option key={shop} value={shop} className="bg-option-bg text-option-text">{shop}</option>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                </div>
+              </div>
+
               {/* Grid for Amount and Date */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -994,19 +1059,45 @@ export default function DashboardPage() {
                         : 'border-input-border'}`}
                   />
                 </div>
-                <div>
-                  <label className="text-[11px] font-sans text-text-muted block mb-1">วันที่เติม (DD/MM/YYYY)</label>
-                  <input 
-                    type="text"
-                    name="date"
-                    placeholder="เช่น 12/04/2026 (ว่าง = วันนี้)"
-                    value={formData.date}
-                    onChange={handleInputChange}
-                    className={`w-full bg-input-bg border rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-cosmic-pink/50 transition-all font-sans
+                <div className="relative" ref={datePickerRef}>
+                  <label className="text-[11px] font-sans text-text-muted block mb-1">วันที่เติม (จิ้มเลือกจากปฏิทินได้เลยมิว~)</label>
+                  <button
+                    type="button"
+                    ref={dateTriggerRef}
+                    aria-haspopup="dialog"
+                    aria-expanded={showDatePicker}
+                    onClick={() => setShowDatePicker(prev => !prev)}
+                    className={`w-full bg-input-bg border rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-cosmic-pink/50 transition-all font-sans flex items-center justify-between gap-2 cursor-pointer text-left
                       ${invalidFields.date 
                         ? 'border-red-500/60 focus:border-red-500/80 shadow-[0_0_8px_rgba(239,68,68,0.25)]' 
                         : 'border-input-border'}`}
-                  />
+                  >
+                    <span>{formData.date}</span>
+                    <Calendar size={14} className="text-cosmic-purple shrink-0" />
+                  </button>
+
+                  {/* Calendar Popover */}
+                  {showDatePicker && (
+                    <div className="absolute right-0 top-full mt-1.5 bg-dropdown-bg border border-dropdown-border backdrop-blur-md rounded-xl shadow-xl z-30 p-3 font-sans">
+                      <DayPicker
+                        mode="single"
+                        required
+                        className="mimi-calendar"
+                        navLayout="around"
+                        locale={th}
+                        selected={parseDMY(formData.date)}
+                        defaultMonth={parseDMY(formData.date) || getBangkokToday()}
+                        today={getBangkokToday()}
+                        endMonth={getBangkokToday()}
+                        disabled={{ after: getBangkokToday() }}
+                        onSelect={(day) => {
+                          setFormData(prev => ({ ...prev, date: formatDMY(day) }));
+                          setInvalidFields(prev => ({ ...prev, date: false }));
+                          setShowDatePicker(false);
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1262,6 +1353,7 @@ export default function DashboardPage() {
                 <tr className="border-b border-white/5 text-text-muted font-bold text-[10px] tracking-wider uppercase">
                   <th className="pb-3 pl-2">วันที่เติม</th>
                   <th className="pb-3">เกมออนไลน์</th>
+                  <th className="pb-3">ร้านเติม</th>
                   <th className="pb-3">รายละเอียดของที่ได้มา</th>
                   <th className="pb-3">หมายเหตุ</th>
                   <th className="pb-3 text-right">จำนวนเงิน (บาท)</th>
@@ -1289,6 +1381,9 @@ export default function DashboardPage() {
                         <span>{item.game}</span>
                       </span>
                     </td>
+                    <td className="py-3.5 text-text-main max-w-[150px] truncate" title={item.shop}>
+                      {item.shop || '-'}
+                    </td>
                     <td className="py-3.5 text-text-main max-w-[200px] truncate" title={item.detail}>
                       {item.detail}
                     </td>
@@ -1312,7 +1407,7 @@ export default function DashboardPage() {
                 
                 {paginatedItems.length === 0 && (
                   <tr>
-                    <td colSpan="6" className="py-10 text-center text-text-muted italic">
+                    <td colSpan="7" className="py-10 text-center text-text-muted italic">
                       "ไม่มีบันทึกความทรงจำการเงินตามเงื่อนไขนี้เลยมิว~ ลองป้อนข้อมูลใหม่ดูนะมิว!" 😭
                     </td>
                   </tr>
@@ -1362,6 +1457,10 @@ export default function DashboardPage() {
                 </div>
                 
                 <div className="border-t border-white/5 pt-2.5 flex flex-col gap-1 text-[11px]">
+                  <div className="flex items-start gap-1">
+                    <span className="text-text-muted shrink-0">ร้านเติม:</span>
+                    <span className="text-text-main font-medium">{item.shop || '-'}</span>
+                  </div>
                   <div className="flex items-start gap-1">
                     <span className="text-text-muted shrink-0">ไอเทม:</span>
                     <span className="text-text-main font-medium">{item.detail}</span>

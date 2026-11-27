@@ -46,3 +46,5 @@ CLAUDE.md
 AGENTS.md
 spec.md
 GLOSSARY.md
+.claude/agents/
+.claude/launch.json
