@@ -42,7 +42,7 @@ google-credentials.json
 next-env.d.ts
 
 gaming_topup_web_prd.md
-gemini.md
 CLAUDE.md
 AGENTS.md
-CHANGELOG.md
+spec.md
+GLOSSARY.md
